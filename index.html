@@ -829,7 +829,9 @@ const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s
 /* ---------- time (Japan) ---------- */
 const params=new URLSearchParams(location.search);
 /* 取得日本當地時間：Intl.DateTimeFormat 指定 Asia/Tokyo，與裝置時區無關；回傳 {date, min（當日分鐘數）, real} */
-const nowJ=()=>{const n=params.get("now")?new Date(params.get("now")+"+09:00"):new Date();const f=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(n);const g=t=>f.find(p=>p.type===t).value;return{date:`${g("year")}-${g("month")}-${g("day")}`,min:+g("hour")*60+ +g("minute"),real:n}};
+/* 出發前人還在台灣：12/01 台灣時間 00:00 前用台灣日期，避免日本先跨日就提早顯示 Day 1 */
+const TW0=new Date("2026-12-01T00:00:00+08:00");
+const nowJ=()=>{const n=params.get("now")?new Date(params.get("now")+"+09:00"):new Date();const f=new Intl.DateTimeFormat("en-CA",{timeZone:n<TW0?"Asia/Taipei":"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(n);const g=t=>f.find(p=>p.type===t).value;return{date:`${g("year")}-${g("month")}-${g("day")}`,min:+g("hour")*60+ +g("minute"),real:n}};
 /* 旅程第幾天：日本日期與 2026-12-01 的日曆天差，0–6 有效，其餘回傳 -1 */
 const tripDay=()=>{const j=nowJ();const d=Math.round((new Date(j.date+"T00:00:00Z")-new Date("2026-12-01T00:00:00Z"))/864e5);return d>=0&&d<7?d:-1};
 /* "HH:MM" 轉當日分鐘數，供下一站比較 */
