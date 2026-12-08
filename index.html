@@ -87,7 +87,6 @@ h1,h2,h3{font-family:"Noto Serif TC","PMingLiU",serif;line-height:1.1;letter-spa
 .count{background:var(--red);color:var(--redink);border-radius:14px;padding:14px 20px;text-align:center;min-width:170px}
 .count b{display:block;font:900 clamp(34px,5vw,46px)/1 "Noto Serif TC",serif;white-space:nowrap}
 .count span{font-size:14px}
-.count .cwx{display:block;font-size:13px;margin-top:6px;opacity:.9;white-space:nowrap}
 /* 主視覺場景容器與飄雪動畫（尊重 prefers-reduced-motion） */
 .scene{position:relative;height:clamp(230px,34vw,400px);overflow:hidden}
 .scene svg{position:absolute;inset:0;width:100%;height:100%}
@@ -1045,16 +1044,15 @@ const autoWx=async()=>{try{
  const W=C.wx||[];if(!W.length||!W[0].geo)return;
  const pts=[];W.forEach(w=>(w.geo||[]).forEach(g=>{if(!pts.find(p=>p.n===g.n))pts.push(g)}));
  const dates=W.map(w=>w.date).filter(Boolean).sort();
- const key="wxauto3";let cache=null;try{cache=JSON.parse(localStorage.getItem(key)||"null")}catch(e){}
- let data=cache&&Date.now()-cache.t<3600e3?cache.d:null,t=cache?cache.t:0;
+ const key="wxauto5";let cache=null;try{cache=JSON.parse(localStorage.getItem(key)||"null")}catch(e){}
+ const ended=Date.now()>new Date("2026-12-07T20:35:00+08:00");let data=cache&&Date.now()-cache.t<(ended?6*3600e3:3600e3)?cache.d:null,t=cache?cache.t:0;
  if(!data){
-  const today=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
-  const start=dates[0]>today?dates[0]:today,end=dates[dates.length-1];
-  if(start>end)return;
-  const u="https://api.open-meteo.com/v1/forecast?latitude="+pts.map(p=>p.lat).join(",")+"&longitude="+pts.map(p=>p.lon).join(",")+"&elevation="+pts.map(p=>p.ele??"nan").join(",")+"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,apparent_temperature_min,wind_gusts_10m_max,snowfall_sum&timezone=Asia%2FTokyo&start_date="+start+"&end_date="+end;
+  const start=dates[0],end=dates[dates.length-1];
+  const old92=(Date.now()-new Date(end+"T00:00:00+09:00"))/864e5>85;
+  const u=(old92?"https://archive-api.open-meteo.com/v1/archive":"https://api.open-meteo.com/v1/forecast")+"?latitude="+pts.map(p=>p.lat).join(",")+"&longitude="+pts.map(p=>p.lon).join(",")+"&elevation="+pts.map(p=>p.ele??"nan").join(",")+"&daily=weather_code,temperature_2m_max,temperature_2m_min,"+(old92?"":"precipitation_probability_max,")+"apparent_temperature_min,wind_gusts_10m_max,snowfall_sum,precipitation_sum&timezone=Asia%2FTokyo&start_date="+start+"&end_date="+end;
   const r=await fetch(u,{cache:"no-store"});if(!r.ok)throw new Error(r.status);
   let j=await r.json();if(!Array.isArray(j))j=[j];
-  data={};pts.forEach((p,i)=>{const dd=j[i]&&j[i].daily;if(!dd)return;dd.time.forEach((tm,k)=>{data[p.n+"|"+tm]={c:dd.weather_code[k],hi:dd.temperature_2m_max[k],lo:dd.temperature_2m_min[k],pp:dd.precipitation_probability_max?dd.precipitation_probability_max[k]:null,fl:dd.apparent_temperature_min?dd.apparent_temperature_min[k]:null,gu:dd.wind_gusts_10m_max?dd.wind_gusts_10m_max[k]:null,sn:dd.snowfall_sum?dd.snowfall_sum[k]:null}})});
+  data={};pts.forEach((p,i)=>{const dd=j[i]&&j[i].daily;if(!dd)return;dd.time.forEach((tm,k)=>{data[p.n+"|"+tm]={c:dd.weather_code[k],hi:dd.temperature_2m_max[k],lo:dd.temperature_2m_min[k],pp:dd.precipitation_probability_max?dd.precipitation_probability_max[k]:null,fl:dd.apparent_temperature_min?dd.apparent_temperature_min[k]:null,gu:dd.wind_gusts_10m_max?dd.wind_gusts_10m_max[k]:null,sn:dd.snowfall_sum?dd.snowfall_sum[k]:null,ps:dd.precipitation_sum?dd.precipitation_sum[k]:null}})});
   t=Date.now();try{localStorage.setItem(key,JSON.stringify({t,d:data}))}catch(e){}
  }
  const ts=new Date(t+9*3600e3),stamp=`${ts.getUTCMonth()+1}/${ts.getUTCDate()} ${String(ts.getUTCHours()).padStart(2,"0")}:${String(ts.getUTCMinutes()).padStart(2,"0")}`;
@@ -1062,18 +1060,18 @@ const autoWx=async()=>{try{
   const rows=w.geo.map(g=>data[g.n+"|"+w.date]).filter(Boolean);if(!rows.length||rows[0].c==null)return;
   const m=WMO(rows[0].c);if(!m)return;
   const lo=Math.round(Math.min(...rows.map(x=>x.lo))),hi=Math.round(Math.max(...rows.map(x=>x.hi)));
-  const pp=rows[0].pp;
+  const pp=rows[0].pp;const past=new Date(w.date+"T23:59:59+09:00")<Date.now(),lab=past?"當天實際":"API",lab2=past?"Open-Meteo 當天實際天氣":"Open-Meteo API 預報";const ps=Math.max(...rows.map(x=>x.ps??0)),rtxt=past?(ps>=0.1?` ☔${Math.round(ps*10)/10}mm`:" 無降雨"):(pp!=null?` ☔${pp}%`:"");
   el.querySelector(".wi").textContent=m[0];el.querySelector("b").textContent=m[1];
-  el.querySelector("small").textContent=`${lo}–${hi}°${pp!=null?` ☔${pp}%`:""}`;
-  el.querySelector(".au").textContent=`${w.geo.map(g=>g.n).join("・")}｜API ${stamp}`;
-  el.title=`${w.geo.map(g=>g.n).join("・")}｜${m[1]} ${lo}–${hi}°C${pp!=null?`，降雨機率 ${pp}%`:""}（Open-Meteo API 預報，日本時間 ${stamp} 更新）`;
+  el.querySelector("small").textContent=`${lo}–${hi}°${rtxt}`;
+  el.querySelector(".au").textContent=`${w.geo.map(g=>g.n).join("・")}｜${lab}${past?"":" "+stamp}`;
+  el.title=`${w.geo.map(g=>g.n).join("・")}｜${m[1]} ${lo}–${hi}°C${past?(ps>=0.1?`，雨量 ${Math.round(ps*10)/10} mm`:"，沒有降雨"):(pp!=null?`，降雨機率 ${pp}%`:"")}（${lab2}${past?"":`，日本時間 ${stamp} 更新`}）`;
   const gu=Math.max(...rows.map(x=>x.gu??0)),sn=Math.max(...rows.map(x=>x.sn??0)),fl=Math.min(...rows.map(x=>x.fl??99));
   const al=[];if(gu>=40)al.push(`💨 陣風 ${Math.round(gu)} km/h`);const snv=sn>=1?Math.round(sn):Math.round(sn*10)/10;if(sn>=1)al.push(`❄️ 降雪 ${snv} cm`);
-  let ae=el.querySelector(".alr");if(!ae){ae=document.createElement("i");ae.className="alr";el.appendChild(ae)}ae.textContent=al.join("\n");let sq=el.querySelector(".snq");if(w.geo.some(g=>g.snow)&&sn<1){if(!sq){sq=document.createElement("i");sq.className="snq";el.appendChild(sq)}sq.textContent=sn>0?`❄️ 降雪 ${snv} cm`:"❄️ 預估不下雪"}else if(sq)sq.remove();ae.hidden=!al.length;
+  let ae=el.querySelector(".alr");if(!ae){ae=document.createElement("i");ae.className="alr";el.appendChild(ae)}ae.textContent=al.join("\n");let sq=el.querySelector(".snq");if(w.geo.some(g=>g.snow)&&sn<1){if(!sq){sq=document.createElement("i");sq.className="snq";el.appendChild(sq)}sq.textContent=sn>0?`❄️ 降雪 ${snv} cm`:(past?"❄️ 沒有下雪":"❄️ 預估不下雪")}else if(sq)sq.remove();ae.hidden=!al.length;
   el.title+=`${fl<99?`；體感最低 ${Math.round(fl)}°C`:""}${gu?`；最大陣風 ${Math.round(gu)} km/h`:""}${sn?`；降雪 ${Math.round(sn)} cm`:""}`;
-  el.classList.add("live");n++;const card=document.getElementById("wx-"+di);if(card){const lv=card.querySelector(".sky.live");if(lv){lv.hidden=false;lv.innerHTML=`<b>最新 ${m[0]} ${m[1]}</b><span class="tp">${lo}–${hi}°C</span>${pp!=null?`降雨 ${pp}%`:""}<span class="ext">${fl<99?`體感最低 ${Math.round(fl)}°`:""}${gu?`　最大陣風 ${Math.round(gu)} km/h`:""}${sn>0||w.geo.some(g=>g.snow)?`　降雪 ${sn>=1?Math.round(sn):Math.round(sn*10)/10} cm`:""}</span><small class="src">API・${esc(w.geo.map(g=>g.n).join("・"))}・${stamp}</small>`}}});
- (C.temps||[]).forEach((t,ti)=>{const w=W[ti];if(!w||!w.geo)return;const g=w.geo[0];if(!g)return;const r=data[g.n+"|"+w.date];if(!r||r.lo==null)return;const row=document.getElementById("temp-"+ti);if(!row)return;const L=-12,H=20,lo=Math.round(r.lo),hi=Math.round(r.hi),a=Math.max(L,lo),b=Math.min(H,hi);const i=row.querySelector(".tbar i");i.style.left=(a-L)/(H-L)*100+"%";i.style.width=Math.max(2,(b-a)/(H-L)*100)+"%";row.querySelector(".tval").innerHTML=`${lo}° / ${hi}°<small class="tsrc">API ${stamp.split(" ")[0]}</small>`;row.classList.add("live")});
- const note=document.getElementById("wxauto");if(note&&n)note.textContent=`每天標題旁的天氣小卡：自動抓 Open-Meteo 最新預報，最後更新日本時間 ${stamp}，小卡下方寫著抓的是哪個地點（Day 1 仙台車站、Day 2 松島海岸、Day 3 銀山溫泉、Day 4 藏王溫泉、Day 5 藏王樹冰、Day 6 狐狸村、Day 7 仙台車站）。「每天行程地點的大約溫度」也會自動更新（藏王樹冰用海拔 1,661 m 地藏山頂站計算）。天氣代碼是當天「最差」的天氣，例如只有一小段時間下毛毛雨也會顯示毛毛雨。陣風 40 km/h 以上或預估會下雪時，小卡會出現紅字提醒；旅行期間「今天」區塊會顯示當地現在的氣溫、體感和風速。每日建議卡同時列出人工整理和最新預報；氣象廳預報表是人工整理（${C.updated||""}）。`;
+  el.classList.add("live");n++;const card=document.getElementById("wx-"+di);if(card){const lv=card.querySelector(".sky.live");if(lv){lv.hidden=false;lv.innerHTML=`<b>${past?"當天實際":"最新"} ${m[0]} ${m[1]}</b><span class="tp">${lo}–${hi}°C</span>${past?(ps>=0.1?`雨量 ${Math.round(ps*10)/10} mm`:"沒有降雨"):(pp!=null?`降雨 ${pp}%`:"")}<span class="ext">${fl<99?`體感最低 ${Math.round(fl)}°`:""}${gu?`　最大陣風 ${Math.round(gu)} km/h`:""}${sn>0||w.geo.some(g=>g.snow)?`　降雪 ${sn>=1?Math.round(sn):Math.round(sn*10)/10} cm`:""}</span><small class="src">${past?"當天實際":"API"}・${esc(w.geo.map(g=>g.n).join("・"))}${past?"":"・"+stamp}</small>`}}});
+ (C.temps||[]).forEach((t,ti)=>{const w=W[ti];if(!w||!w.geo)return;const g=w.geo[0];if(!g)return;const r=data[g.n+"|"+w.date];if(!r||r.lo==null)return;const row=document.getElementById("temp-"+ti);if(!row)return;const L=-12,H=20,lo=Math.round(r.lo),hi=Math.round(r.hi),a=Math.max(L,lo),b=Math.min(H,hi);const i=row.querySelector(".tbar i");i.style.left=(a-L)/(H-L)*100+"%";i.style.width=Math.max(2,(b-a)/(H-L)*100)+"%";row.querySelector(".tval").innerHTML=`${lo}° / ${hi}°<small class="tsrc">${new Date(w.date+"T23:59:59+09:00")<Date.now()?"當天實際":"API "+stamp.split(" ")[0]}</small>`;row.classList.add("live")});
+ const note=document.getElementById("wxauto");if(note&&n)note.textContent=ended?`旅程已結束：每天標題旁的天氣小卡和溫度條，改成顯示 Open-Meteo 該地點「旅行當天的實際天氣」（地點：Day 1 仙台車站、Day 2 松島海岸、Day 3 銀山溫泉、Day 4 藏王溫泉、Day 5 藏王樹冰、Day 6 狐狸村、Day 7 仙台車站）；溫度是當天最低／最高，天氣代碼是當天最差的天氣。`:`每天標題旁的天氣小卡：自動抓 Open-Meteo 最新預報，最後更新日本時間 ${stamp}，小卡下方寫著抓的是哪個地點（Day 1 仙台車站、Day 2 松島海岸、Day 3 銀山溫泉、Day 4 藏王溫泉、Day 5 藏王樹冰、Day 6 狐狸村、Day 7 仙台車站）。「每天行程地點的大約溫度」也會自動更新（藏王樹冰用海拔 1,661 m 地藏山頂站計算）。天氣代碼是當天「最差」的天氣，例如只有一小段時間下毛毛雨也會顯示毛毛雨。陣風 40 km/h 以上或預估會下雪時，小卡會出現紅字提醒；旅行期間「今天」區塊會顯示當地現在的氣溫、體感和風速。每日建議卡同時列出人工整理和最新預報；氣象廳預報表是人工整理（${C.updated||""}）。`;
 }catch(e){/* 離線或 API 失敗：保留手動資料 */}};
 /* 總渲染入口：content.json 載入完成後依序呼叫各 render 與 autoWx／nowWx */
 /* 回到頂端：scroll 事件以 rAF 節流切換 .on；點擊平滑捲回頂端（尊重 prefers-reduced-motion） */
@@ -1092,13 +1090,7 @@ setInterval(()=>{if(C)renderToday()},60000);
 /* countdown */
 const c=$("count");
 const d0=new Date("2026-12-01T00:00:00+08:00"),dep=new Date("2026-12-01T11:50:00+08:00"),end=new Date("2026-12-07T20:35:00+08:00");
-const tick=()=>{const now=nowJ().real;let big,small;if(now<dep){const tz=new Date(now.toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"})+"T00:00:00+08:00");const n=Math.round((d0-tz)/864e5);big=n>0?n+" 天":"今天";small=n>0?"距離出發":"出發日"}else if(now<end){big="Day "+(Math.max(0,tripDay())+1);small="旅程進行中"}else{const tw=s=>new Date(s.toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"})+"T00:00:00+08:00");const n=Math.round((tw(now)-tw(end))/864e5)+1;big="平安回家";small="旅程結束・回台第 "+n+" 天"}c.innerHTML=`<b>${big}</b><span>${small}</span>${now>=end?`<small class="cwx" id="cwx"></small>`:""}`;if(now>=end)homeWx()};
-/* 回台後：台北今天天氣（Open-Meteo daily，快取 30 分鐘） */
-const homeWx=async()=>{try{const e=$("cwx");if(!e)return;const key="wxtpe1";let c=null;try{c=JSON.parse(localStorage.getItem(key)||"null")}catch(x){}
- const today=new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"});let v=c&&c.d===today&&Date.now()-c.t<1800e3?c.v:null;
- if(!v){const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude=25.04&longitude=121.56&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=1",{cache:"no-store"});if(!r.ok)return;const j=(await r.json()).daily;v={w:j.weather_code[0],hi:j.temperature_2m_max[0],lo:j.temperature_2m_min[0],p:j.precipitation_probability_max[0]};try{localStorage.setItem(key,JSON.stringify({t:Date.now(),d:today,v}))}catch(x){}}
- const m=WMO(v.w)||["",""];e.textContent=`台北今天 ${m[0]} ${m[1]} ${Math.round(v.lo)}–${Math.round(v.hi)}°C${v.p!=null?"・降雨 "+v.p+"%":""}`;e.title="Open-Meteo 預報";
-}catch(x){}};
+const tick=()=>{const now=nowJ().real;let big,small;if(now<dep){const tz=new Date(now.toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"})+"T00:00:00+08:00");const n=Math.round((d0-tz)/864e5);big=n>0?n+" 天":"今天";small=n>0?"距離出發":"出發日"}else if(now<end){big="Day "+(Math.max(0,tripDay())+1);small="旅程進行中"}else{const tw=s=>new Date(s.toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"})+"T00:00:00+08:00");const n=Math.round((tw(now)-tw(end))/864e5)+1;big="平安回家";small="旅程結束・回台第 "+n+" 天"}c.innerHTML=`<b>${big}</b><span>${small}</span>`};
 tick();setInterval(tick,60000);
 c.addEventListener("click",()=>{const td=tripDay();go(td>=0?($("today").hidden?"day"+(td+1):"today"):"day1")});
 /* snow */
