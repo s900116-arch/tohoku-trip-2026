@@ -87,6 +87,7 @@ h1,h2,h3{font-family:"Noto Serif TC","PMingLiU",serif;line-height:1.1;letter-spa
 .count{background:var(--red);color:var(--redink);border-radius:14px;padding:14px 20px;text-align:center;min-width:170px}
 .count b{display:block;font:900 clamp(34px,5vw,46px)/1 "Noto Serif TC",serif;white-space:nowrap}
 .count span{font-size:14px}
+.count .cwx{display:block;font-size:13px;margin-top:6px;opacity:.9;white-space:nowrap}
 /* 主視覺場景容器與飄雪動畫（尊重 prefers-reduced-motion） */
 .scene{position:relative;height:clamp(230px,34vw,400px);overflow:hidden}
 .scene svg{position:absolute;inset:0;width:100%;height:100%}
@@ -1091,7 +1092,13 @@ setInterval(()=>{if(C)renderToday()},60000);
 /* countdown */
 const c=$("count");
 const d0=new Date("2026-12-01T00:00:00+08:00"),dep=new Date("2026-12-01T11:50:00+08:00"),end=new Date("2026-12-07T20:35:00+08:00");
-const tick=()=>{const now=nowJ().real;let big,small;if(now<dep){const tz=new Date(now.toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"})+"T00:00:00+08:00");const n=Math.round((d0-tz)/864e5);big=n>0?n+" 天":"今天";small=n>0?"距離出發":"出發日"}else if(now<end){big="Day "+(Math.max(0,tripDay())+1);small="旅程進行中"}else{big="平安回家";small="旅程結束"}c.innerHTML=`<b>${big}</b><span>${small}</span>`};
+const tick=()=>{const now=nowJ().real;let big,small;if(now<dep){const tz=new Date(now.toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"})+"T00:00:00+08:00");const n=Math.round((d0-tz)/864e5);big=n>0?n+" 天":"今天";small=n>0?"距離出發":"出發日"}else if(now<end){big="Day "+(Math.max(0,tripDay())+1);small="旅程進行中"}else{const tw=s=>new Date(s.toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"})+"T00:00:00+08:00");const n=Math.round((tw(now)-tw(end))/864e5)+1;big="平安回家";small="旅程結束・回台第 "+n+" 天"}c.innerHTML=`<b>${big}</b><span>${small}</span>${now>=end?`<small class="cwx" id="cwx"></small>`:""}`;if(now>=end)homeWx()};
+/* 回台後：台北今天天氣（Open-Meteo daily，快取 30 分鐘） */
+const homeWx=async()=>{try{const e=$("cwx");if(!e)return;const key="wxtpe1";let c=null;try{c=JSON.parse(localStorage.getItem(key)||"null")}catch(x){}
+ const today=new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"});let v=c&&c.d===today&&Date.now()-c.t<1800e3?c.v:null;
+ if(!v){const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude=25.04&longitude=121.56&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=1",{cache:"no-store"});if(!r.ok)return;const j=(await r.json()).daily;v={w:j.weather_code[0],hi:j.temperature_2m_max[0],lo:j.temperature_2m_min[0],p:j.precipitation_probability_max[0]};try{localStorage.setItem(key,JSON.stringify({t:Date.now(),d:today,v}))}catch(x){}}
+ const m=WMO(v.w)||["",""];e.textContent=`台北今天 ${m[0]} ${m[1]} ${Math.round(v.lo)}–${Math.round(v.hi)}°C${v.p!=null?"・降雨 "+v.p+"%":""}`;e.title="Open-Meteo 預報";
+}catch(x){}};
 tick();setInterval(tick,60000);
 c.addEventListener("click",()=>{const td=tripDay();go(td>=0?($("today").hidden?"day"+(td+1):"today"):"day1")});
 /* snow */
